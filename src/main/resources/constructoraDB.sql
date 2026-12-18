@@ -126,7 +126,7 @@ WHERE NOT EXISTS (
     SELECT 1 FROM material WHERE codigo = 'MAT-005'
 );
 
--- 4. TABLA DE CLIENTES
+-- 4. TABLA DE CLIENTES (MILTON)
 
 CREATE TABLE IF NOT EXISTS clientes (
     id_cliente BIGINT NOT NULL AUTO_INCREMENT,
@@ -139,7 +139,7 @@ CREATE TABLE IF NOT EXISTS clientes (
     PRIMARY KEY (id_cliente)
 ) ENGINE=InnoDB;
 
--- 5. TABLA DE OBRAS
+-- 5. TABLA DE OBRAS (MILTON)
 
 CREATE TABLE IF NOT EXISTS obras (
     id_obra BIGINT NOT NULL AUTO_INCREMENT,
@@ -157,34 +157,100 @@ CREATE TABLE IF NOT EXISTS obras (
         REFERENCES clientes(id_cliente)
 ) ENGINE=InnoDB;
 
--- 6. TABLA DE ASIGNACION DE PERSONAL
 
-CREATE TABLE IF NOT EXISTS obra_personal (
-    id_asignacion BIGINT AUTO_INCREMENT PRIMARY KEY,
+-- 6. TABLA DE SOLICITUDES PARA MATERIALES (Christian)
+CREATE TABLE IF NOT EXISTS solicitud_material (
+    id_solicitud BIGINT NOT NULL AUTO_INCREMENT,
     id_obra BIGINT NOT NULL,
-    id_usuario INT NOT NULL,
-    FOREIGN KEY (id_obra) REFERENCES obras(id_obra),
-    FOREIGN KEY (id_usuario) REFERENCES usuarios(id),
-    UNIQUE (id_obra, id_usuario)
+    id_material BIGINT NOT NULL,
+    cantidad INT NOT NULL,
+    costo_unitario DOUBLE NOT NULL,
+    fecha_solicitud DATE NOT NULL,
+    estado VARCHAR(20) NOT NULL DEFAULT 'PENDIENTE',
+    observaciones VARCHAR(255),
+    PRIMARY KEY (id_solicitud),
+    CONSTRAINT fk_solicitud_obra FOREIGN KEY (id_obra) REFERENCES obras(id_obra),
+    CONSTRAINT fk_solicitud_material FOREIGN KEY (id_material) REFERENCES material(id_material)
+) ENGINE=InnoDB;
+
+-- 7. TABLA DE ENTRADAS PARA MATERIALES (Christian)
+CREATE TABLE IF NOT EXISTS entrada_material (
+    id_entrada BIGINT NOT NULL AUTO_INCREMENT,
+    id_material BIGINT NOT NULL,
+    proveedor VARCHAR(150) NOT NULL,
+    cantidad INT NOT NULL,
+    costo_total DOUBLE NOT NULL,
+    fecha_entrada DATE NOT NULL,
+    PRIMARY KEY (id_entrada),
+    CONSTRAINT fk_entrada_material FOREIGN KEY (id_material) REFERENCES material(id_material)
+) ENGINE=InnoDB;
+
+use constructura_db;
+-- Usuario de prueba con rol INGENIERO (Para probar HU-12: Pedir Materiales)
+INSERT INTO usuarios (nombre, correo, contrasena, estado, rol_id)
+SELECT 'Ingeniero Prueba', 'ingeniero@constructora.com', '123456', TRUE, id
+FROM roles
+WHERE nombre = 'INGENIERO'
+AND NOT EXISTS (
+    SELECT 1 FROM usuarios WHERE correo = 'ingeniero@constructora.com'
 );
 
--- 7. TABLA DE AVANCES DE OBRA
-
-CREATE TABLE IF NOT EXISTS avance_obra (
-    id_avance BIGINT AUTO_INCREMENT PRIMARY KEY,
-    id_obra BIGINT NOT NULL,
-    id_usuario INT NOT NULL,
-    descripcion VARCHAR(500) NOT NULL,
-    porcentaje INT NOT NULL,
-    fecha_registro DATETIME NOT NULL,
-    ruta_imagen VARCHAR(500),
-    FOREIGN KEY (id_obra) REFERENCES obras(id_obra),
-    FOREIGN KEY (id_usuario) REFERENCES usuarios(id),
-    CHECK (porcentaje BETWEEN 0 AND 100)
+-- Usuario de prueba con rol BODEGUERO (Para probar HU-13: Despachar y HU-14: Compras)
+INSERT INTO usuarios (nombre, correo, contrasena, estado, rol_id)
+SELECT 'Bodeguero Prueba', 'bodeguero@constructora.com', '123456', TRUE, id
+FROM roles
+WHERE nombre = 'BODEGUERO'
+AND NOT EXISTS (
+    SELECT 1 FROM usuarios WHERE correo = 'bodeguero@constructora.com'
 );
 
--- RELACION ENTRE CLIENTES Y USUARIOS
+USE constructora_db;
 
-ALTER TABLE clientes
-ADD COLUMN id_usuario INT UNIQUE,
-ADD FOREIGN KEY (id_usuario) REFERENCES usuarios(id);
+-- 1. Crear un cliente de prueba (requisito obligatorio porque obras tiene llave foránea a clientes)
+INSERT INTO clientes (nombre, identificacion, activo, telefono, correo, direccion)
+SELECT 'Constructora Horizonte S.A.', '3-101-123456', TRUE, '2222-3333', 'contacto@horizonte.cr', 'San José, Costa Rica'
+WHERE NOT EXISTS (
+    SELECT 1 FROM clientes WHERE identificacion = '3-101-123456'
+);
+
+-- 2. Crear dos obras de prueba con presupuesto para probar HU-12 y el reporte HU-20
+INSERT INTO obras (nombre, ubicacion, fecha_inicio, fecha_fin_estimada, estado, presupuesto, ingeniero, id_cliente)
+SELECT 'Torre Empresarial Escazú', 'Escazú, San José', '2026-01-15', '2026-12-20', 'EN_PROGRESO', 5000000.00, 'Ingeniero Prueba', id_cliente
+FROM clientes
+WHERE identificacion = '3-101-123456'
+AND NOT EXISTS (
+    SELECT 1 FROM obras WHERE nombre = 'Torre Empresarial Escazú'
+);
+
+INSERT INTO obras (nombre, ubicacion, fecha_inicio, fecha_fin_estimada, estado, presupuesto, ingeniero, id_cliente)
+SELECT 'Residencial Los Robles', 'Cartago Centro', '2026-02-01', '2026-10-30', 'EN_PROGRESO', 2500000.00, 'Ingeniero Prueba', id_cliente
+FROM clientes
+WHERE identificacion = '3-101-123456'
+AND NOT EXISTS (
+    SELECT 1 FROM obras WHERE nombre = 'Residencial Los Robles'
+);
+
+-- HU-16: datos generales de cada cotización
+
+CREATE TABLE IF NOT EXISTS cotizaciones (
+    id_cotizacion BIGINT AUTO_INCREMENT PRIMARY KEY,
+    fecha_creacion DATE NOT NULL,
+    estado VARCHAR(30) NOT NULL,
+    total DECIMAL(15,2) NOT NULL DEFAULT 0.00,
+    id_cliente BIGINT NOT NULL,
+    id_obra BIGINT NULL,
+    FOREIGN KEY (id_cliente) REFERENCES clientes(id_cliente),
+    FOREIGN KEY (id_obra) REFERENCES obras(id_obra)
+) ENGINE=InnoDB;
+
+-- HU-16: partidas incluidas en cada cotización
+
+CREATE TABLE IF NOT EXISTS detalle_cotizacion (
+    id_detalle BIGINT AUTO_INCREMENT PRIMARY KEY,
+    descripcion VARCHAR(250) NOT NULL,
+    cantidad INT NOT NULL,
+    precio_unitario DECIMAL(12,2) NOT NULL,
+    id_cotizacion BIGINT NOT NULL,
+    FOREIGN KEY (id_cotizacion)
+        REFERENCES cotizaciones(id_cotizacion)
+) ENGINE=InnoDB;
